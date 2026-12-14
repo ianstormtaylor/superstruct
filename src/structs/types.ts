@@ -1,23 +1,68 @@
 import { Infer, Struct } from '../struct.js'
-import { define } from './utilities.js'
 import {
-  ObjectSchema,
-  ObjectType,
   print,
   run,
   isObject,
   isNonArrayObject,
+  ObjectSchema,
+  ObjectType,
   AnyStruct,
   InferStructTuple,
   UnionToIntersection,
 } from '../utils.js'
+import {
+  StructPlan,
+  registerPlan,
+  getPlan,
+  hasPlanCoercer,
+  hasPlanEntries,
+  tryCoerceAndCheck,
+  FAIL_SENTINEL,
+  KIND_PRIMITIVE,
+  KIND_OBJECT,
+  KIND_TYPE,
+  KIND_ARRAY,
+  KIND_TUPLE,
+  KIND_UNION,
+  KIND_OPTIONAL,
+  KIND_NULLABLE,
+  KIND_STRING,
+  KIND_NUMBER,
+  KIND_INTEGER,
+  KIND_BOOLEAN,
+  KIND_LITERAL,
+  KIND_ENUMS,
+  KIND_ANY,
+  KIND_NEVER,
+} from '../fast.js'
+
+function makePrimitive<T, S = null>(
+  kind: number,
+  typeName: string,
+  schema: S,
+  pred: (value: unknown) => boolean,
+  errMsg: ((value: unknown) => string) | null
+): Struct<T, S> {
+  const s = new Struct<T, S>({
+    type: typeName,
+    schema,
+    validator: errMsg
+      ? (value) => pred(value) || errMsg(value)
+      : (value) => pred(value),
+  })
+  const plan = new StructPlan(kind, s)
+  plan.pred = pred
+  plan.errMsg = errMsg
+  registerPlan(s, plan)
+  return s
+}
 
 /**
  * Ensure that any value passes validation.
  */
 
 export function any(): Struct<any, null> {
-  return define('any', () => true)
+  return makePrimitive(KIND_ANY, 'any', null, () => true, null)
 }
 
 /**
@@ -31,7 +76,7 @@ export function any(): Struct<any, null> {
 export function array<T extends Struct<any>>(Element: T): Struct<Infer<T>[], T>
 export function array(): Struct<unknown[], undefined>
 export function array<T extends Struct<any>>(Element?: T): any {
-  return new Struct({
+  const s = new Struct({
     type: 'array',
     schema: Element,
     *entries(value) {
@@ -51,6 +96,12 @@ export function array<T extends Struct<any>>(Element?: T): any {
       )
     },
   })
+  const plan = new StructPlan(KIND_ARRAY, s)
+  plan.hasCoercer = true
+  plan.hasEntries = true
+  plan.elem = Element ? getPlan(Element) : null
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -58,9 +109,13 @@ export function array<T extends Struct<any>>(Element?: T): any {
  */
 
 export function bigint(): Struct<bigint, null> {
-  return define('bigint', (value) => {
-    return typeof value === 'bigint'
-  })
+  return makePrimitive(
+    KIND_PRIMITIVE,
+    'bigint',
+    null,
+    (value) => typeof value === 'bigint',
+    null
+  )
 }
 
 /**
@@ -68,9 +123,13 @@ export function bigint(): Struct<bigint, null> {
  */
 
 export function boolean(): Struct<boolean, null> {
-  return define('boolean', (value) => {
-    return typeof value === 'boolean'
-  })
+  return makePrimitive(
+    KIND_BOOLEAN,
+    'boolean',
+    null,
+    (value) => typeof value === 'boolean',
+    null
+  )
 }
 
 /**
@@ -81,12 +140,13 @@ export function boolean(): Struct<boolean, null> {
  */
 
 export function date(): Struct<Date, null> {
-  return define('date', (value) => {
-    return (
-      (value instanceof Date && !isNaN(value.getTime())) ||
-      `Expected a valid \`Date\` object, but received: ${print(value)}`
-    )
-  })
+  return makePrimitive(
+    KIND_PRIMITIVE,
+    'date',
+    null,
+    (value) => value instanceof Date && !isNaN(value.getTime()),
+    (value) => `Expected a valid \`Date\` object, but received: ${print(value)}`
+  )
 }
 
 /**
@@ -112,16 +172,34 @@ export function enums<U extends string | number, T extends readonly U[]>(
     schema[key] = key
   }
 
-  return new Struct({
+  const len = values.length
+  const enumSet = len > 8 ? new Set<unknown>(values) : null
+  const pred =
+    enumSet !== null
+      ? (value: unknown) => enumSet.has(value)
+      : (value: unknown) => {
+          for (let i = 0; i < len; i++) {
+            if (values[i] === value) return true
+          }
+          return false
+        }
+
+  const s = new Struct({
     type: 'enums',
     schema,
     validator(value) {
       return (
-        values.includes(value as any) ||
+        pred(value) ||
         `Expected one of \`${description}\`, but received: ${print(value)}`
       )
     },
   })
+  const plan = new StructPlan(KIND_ENUMS, s)
+  plan.enumVals = values
+  plan.enumSet = enumSet
+  plan.desc = description
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -129,12 +207,13 @@ export function enums<U extends string | number, T extends readonly U[]>(
  */
 
 export function func(): Struct<Function, null> {
-  return define('func', (value) => {
-    return (
-      typeof value === 'function' ||
-      `Expected a function, but received: ${print(value)}`
-    )
-  })
+  return makePrimitive(
+    KIND_PRIMITIVE,
+    'func',
+    null,
+    (value) => typeof value === 'function',
+    (value) => `Expected a function, but received: ${print(value)}`
+  )
 }
 
 /**
@@ -144,12 +223,14 @@ export function func(): Struct<Function, null> {
 export function instance<T extends { new (...args: any): any }>(
   Class: T
 ): Struct<InstanceType<T>, null> {
-  return define('instance', (value) => {
-    return (
-      value instanceof Class ||
+  return makePrimitive(
+    KIND_PRIMITIVE,
+    'instance',
+    null,
+    (value) => value instanceof Class,
+    (value) =>
       `Expected a \`${Class.name}\` instance, but received: ${print(value)}`
-    )
-  })
+  )
 }
 
 /**
@@ -157,12 +238,14 @@ export function instance<T extends { new (...args: any): any }>(
  */
 
 export function integer(): Struct<number, null> {
-  return define('integer', (value) => {
-    return (
-      (typeof value === 'number' && !isNaN(value) && Number.isInteger(value)) ||
-      `Expected an integer, but received: ${print(value)}`
-    )
-  })
+  return makePrimitive(
+    KIND_INTEGER,
+    'integer',
+    null,
+    (value) =>
+      typeof value === 'number' && !isNaN(value) && Number.isInteger(value),
+    (value) => `Expected an integer, but received: ${print(value)}`
+  )
 }
 
 /**
@@ -204,7 +287,7 @@ export function literal<T>(constant: T): Struct<T, null>
 export function literal<T>(constant: T): any {
   const description = print(constant)
   const t = typeof constant
-  return new Struct({
+  const s = new Struct({
     type: 'literal',
     schema:
       t === 'string' || t === 'number' || t === 'boolean' ? constant : null,
@@ -215,6 +298,11 @@ export function literal<T>(constant: T): any {
       )
     },
   })
+  const plan = new StructPlan(KIND_LITERAL, s)
+  plan.litVal = constant
+  plan.desc = description
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -256,7 +344,7 @@ export function map<K, V>(Key?: Struct<K>, Value?: Struct<V>): any {
  */
 
 export function never(): Struct<never, null> {
-  return define('never', () => false)
+  return makePrimitive(KIND_NEVER, 'never', null, () => false, null)
 }
 
 /**
@@ -264,11 +352,22 @@ export function never(): Struct<never, null> {
  */
 
 export function nullable<T, S>(struct: Struct<T, S>): Struct<T | null, S> {
-  return new Struct({
-    ...struct,
+  const hasCoercer = hasPlanCoercer(struct)
+  const hasEntries = hasPlanEntries(struct)
+  const s = new Struct<T | null, S>({
+    type: struct.type,
+    schema: struct.schema,
+    coercer: hasCoercer ? struct.coercer : undefined,
+    entries: hasEntries ? struct.entries : undefined,
     validator: (value, ctx) => value === null || struct.validator(value, ctx),
     refiner: (value, ctx) => value === null || struct.refiner(value, ctx),
   })
+  const plan = new StructPlan(KIND_NULLABLE, s)
+  plan.hasCoercer = hasCoercer
+  plan.hasEntries = hasEntries
+  plan.inner = getPlan(struct)
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -276,12 +375,13 @@ export function nullable<T, S>(struct: Struct<T, S>): Struct<T | null, S> {
  */
 
 export function number(): Struct<number, null> {
-  return define('number', (value) => {
-    return (
-      (typeof value === 'number' && !isNaN(value)) ||
-      `Expected a number, but received: ${print(value)}`
-    )
-  })
+  return makePrimitive(
+    KIND_NUMBER,
+    'number',
+    null,
+    (value) => typeof value === 'number' && !isNaN(value),
+    (value) => `Expected a number, but received: ${print(value)}`
+  )
 }
 
 /**
@@ -297,8 +397,9 @@ export function object<S extends ObjectSchema>(
 ): Struct<ObjectType<S>, S>
 export function object<S extends ObjectSchema>(schema?: S): any {
   const knowns = schema ? Object.keys(schema) : []
+  const knownSet = schema ? new Set(knowns) : null
   const Never = never()
-  return new Struct({
+  const s = new Struct({
     type: 'object',
     schema: schema ? schema : null,
     *entries(value) {
@@ -326,22 +427,31 @@ export function object<S extends ObjectSchema>(schema?: S): any {
         return value
       }
 
-      const coerced = { ...value }
-
-      // The `object` struct has special behaviour enabled by the mask flag.
-      // When masking, properties that are not in the schema are deleted from
-      // the coerced object instead of eventually failing validaiton.
-      if (ctx.mask && schema) {
-        for (const key in coerced) {
-          if (schema[key] === undefined) {
-            delete coerced[key]
+      if (ctx.mask && schema && knownSet) {
+        const masked: { [key: string]: any } = {}
+        for (const key in value) {
+          if (
+            knownSet.has(key) &&
+            Object.prototype.hasOwnProperty.call(value, key)
+          ) {
+            masked[key] = (value as any)[key]
           }
         }
+        return masked
       }
 
-      return coerced
+      return { ...value }
     },
   })
+  const plan = new StructPlan(KIND_OBJECT, s)
+  plan.hasCoercer = true
+  plan.hasEntries = true
+  plan.keys = schema ? knowns : null
+  plan.keyPlans = schema ? knowns.map((k) => getPlan(schema[k])) : null
+  plan.keySet = knownSet
+  plan.neverPlan = getPlan(Never as unknown as Struct<any, any>)
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -349,12 +459,23 @@ export function object<S extends ObjectSchema>(schema?: S): any {
  */
 
 export function optional<T, S>(struct: Struct<T, S>): Struct<T | undefined, S> {
-  return new Struct({
-    ...struct,
+  const hasCoercer = hasPlanCoercer(struct)
+  const hasEntries = hasPlanEntries(struct)
+  const s = new Struct<T | undefined, S>({
+    type: struct.type,
+    schema: struct.schema,
+    coercer: hasCoercer ? struct.coercer : undefined,
+    entries: hasEntries ? struct.entries : undefined,
     validator: (value, ctx) =>
       value === undefined || struct.validator(value, ctx),
     refiner: (value, ctx) => value === undefined || struct.refiner(value, ctx),
   })
+  const plan = new StructPlan(KIND_OPTIONAL, s)
+  plan.hasCoercer = hasCoercer
+  plan.hasEntries = hasEntries
+  plan.inner = getPlan(struct)
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -400,9 +521,13 @@ export function record<K extends string, V>(
  */
 
 export function regexp(): Struct<RegExp, null> {
-  return define('regexp', (value) => {
-    return value instanceof RegExp
-  })
+  return makePrimitive(
+    KIND_PRIMITIVE,
+    'regexp',
+    null,
+    (value) => value instanceof RegExp,
+    null
+  )
 }
 
 /**
@@ -440,12 +565,13 @@ export function set<T>(Element?: Struct<T>): any {
  */
 
 export function string(): Struct<string, null> {
-  return define('string', (value) => {
-    return (
-      typeof value === 'string' ||
-      `Expected a string, but received: ${print(value)}`
-    )
-  })
+  return makePrimitive(
+    KIND_STRING,
+    'string',
+    null,
+    (value) => typeof value === 'string',
+    (value) => `Expected a string, but received: ${print(value)}`
+  )
 }
 
 /**
@@ -458,7 +584,7 @@ export function tuple<A extends AnyStruct, B extends AnyStruct[]>(
 ): Struct<[Infer<A>, ...InferStructTuple<B>], null> {
   const Never = never()
 
-  return new Struct({
+  const s = new Struct<[Infer<A>, ...InferStructTuple<B>], null>({
     type: 'tuple',
     schema: null,
     *entries(value) {
@@ -480,6 +606,13 @@ export function tuple<A extends AnyStruct, B extends AnyStruct[]>(
       return Array.isArray(value) ? value.slice() : value
     },
   })
+  const plan = new StructPlan(KIND_TUPLE, s)
+  plan.hasCoercer = true
+  plan.hasEntries = true
+  plan.plans = Structs.map((st) => getPlan(st))
+  plan.neverPlan = getPlan(Never as unknown as Struct<any, any>)
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -493,7 +626,7 @@ export function type<S extends ObjectSchema>(
   schema: S
 ): Struct<ObjectType<S>, S> {
   const keys = Object.keys(schema)
-  return new Struct({
+  const s = new Struct<ObjectType<S>, S>({
     type: 'type',
     schema,
     *entries(value) {
@@ -513,6 +646,13 @@ export function type<S extends ObjectSchema>(
       return isNonArrayObject(value) ? { ...value } : value
     },
   })
+  const plan = new StructPlan(KIND_TYPE, s)
+  plan.hasCoercer = true
+  plan.hasEntries = true
+  plan.keys = keys
+  plan.keyPlans = keys.map((k) => getPlan(schema[k]))
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -522,17 +662,14 @@ export function type<S extends ObjectSchema>(
 export function union<A extends AnyStruct, B extends AnyStruct[]>(
   Structs: [A, ...B]
 ): Struct<Infer<A> | InferStructTuple<B>[number], null> {
-  const description = Structs.map((s) => s.type).join(' | ')
-  return new Struct({
+  const description = Structs.map((st) => st.type).join(' | ')
+  const s = new Struct<Infer<A> | InferStructTuple<B>[number], null>({
     type: 'union',
     schema: null,
     coercer(value, ctx) {
-      for (const S of Structs) {
-        const [error, coerced] = S.validate(value, {
-          coerce: true,
-          mask: ctx.mask,
-        })
-        if (!error) {
+      for (let i = 0; i < Structs.length; i++) {
+        const coerced = tryCoerceAndCheck(value, Structs[i], ctx.mask === true)
+        if (coerced !== FAIL_SENTINEL) {
           return coerced
         }
       }
@@ -565,6 +702,12 @@ export function union<A extends AnyStruct, B extends AnyStruct[]>(
       ]
     },
   })
+  const plan = new StructPlan(KIND_UNION, s)
+  plan.hasCoercer = true
+  plan.plans = Structs.map((st) => getPlan(st))
+  plan.desc = description
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -572,5 +715,5 @@ export function union<A extends AnyStruct, B extends AnyStruct[]>(
  */
 
 export function unknown(): Struct<unknown, null> {
-  return define('unknown', () => true)
+  return makePrimitive(KIND_ANY, 'unknown', null, () => true, null)
 }

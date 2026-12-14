@@ -13,6 +13,11 @@ export type Failure = {
   path: Array<any>
 }
 
+let pendingAllFailures: (() => Array<Failure>) | null = null
+let pendingIsStandard = false
+
+function* emptyGenerator(): Generator<Failure> {}
+
 /**
  * `StructError` objects are thrown (or returned) when validation fails.
  *
@@ -33,17 +38,69 @@ export class StructError extends TypeError {
   [x: string]: any
 
   constructor(failure: Failure, failures: () => Generator<Failure>) {
+    const allFailures = pendingAllFailures
+    const isStandard = pendingIsStandard
+    pendingAllFailures = null
+    pendingIsStandard = false
+
     let cached: Array<Failure> | undefined
-    const { message, explanation, ...rest } = failure
-    const { path } = failure
+    const { message, explanation, path } = failure
+    const pLen = path.length
     const msg =
-      path.length === 0 ? message : `At path: ${path.join('.')} -- ${message}`
+      pLen === 0
+        ? message
+        : pLen === 1
+          ? `At path: ${path[0]} -- ${message}`
+          : `At path: ${path.join('.')} -- ${message}`
     super(explanation ?? msg)
     if (explanation != null) this.cause = msg
-    Object.assign(this, rest)
-    this.name = this.constructor.name
-    this.failures = () => {
-      return (cached ??= [failure, ...failures()])
+    if (isStandard) {
+      this.value = failure.value
+      this.key = failure.key
+      this.type = failure.type
+      this.refinement = failure.refinement
+      this.path = path
+      this.branch = failure.branch
+      this.name =
+        this.constructor === StructError ? 'StructError' : this.constructor.name
+    } else {
+      const rest: Record<string, any> = { ...failure }
+      delete rest.message
+      delete rest.explanation
+      Object.assign(this, rest)
+      this.name = this.constructor.name
     }
+    if (allFailures !== null) {
+      this.failures = () => {
+        if (cached === undefined) {
+          cached = allFailures()
+        }
+        return cached
+      }
+    } else {
+      this.failures = () => {
+        return (cached ??= [failure, ...failures()])
+      }
+    }
+  }
+}
+
+/**
+ * Internal helper to construct a `StructError` backed by a direct failure
+ * collector without changing `StructError`'s public constructor signature.
+ */
+
+export function createStructError(
+  failure: Failure,
+  isStandard: boolean,
+  getAll: () => Array<Failure>
+): StructError {
+  pendingAllFailures = getAll
+  pendingIsStandard = isStandard
+  try {
+    return new StructError(failure, emptyGenerator)
+  } finally {
+    pendingAllFailures = null
+    pendingIsStandard = false
   }
 }
