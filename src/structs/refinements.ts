@@ -1,5 +1,16 @@
 import { Struct, Refiner } from '../struct.js'
 import { toFailures } from '../utils.js'
+import {
+  StructPlan,
+  registerPlan,
+  getPlan,
+  hasPlanCoercer,
+  hasPlanEntries,
+  KIND_REFINE,
+  KIND_SIZE,
+  KIND_MIN,
+  KIND_MAX,
+} from '../fast.js'
 
 /**
  * Ensure that a string, array, map, or set is empty.
@@ -38,7 +49,7 @@ export function max<T extends number | Date, S extends any>(
   } = {}
 ): Struct<T, S> {
   const { exclusive } = options
-  return refine(struct, 'max', (value) => {
+  const s = refine(struct, 'max', (value) => {
     return exclusive
       ? value < threshold
       : value <= threshold ||
@@ -46,6 +57,13 @@ export function max<T extends number | Date, S extends any>(
             exclusive ? '' : 'or equal to '
           }${threshold} but received \`${value}\``
   })
+  if (typeof threshold === 'number') {
+    const plan = getPlan(s)
+    plan.kind = KIND_MAX
+    plan.numA = threshold
+    plan.flag = exclusive === true
+  }
+  return s
 }
 
 /**
@@ -60,7 +78,7 @@ export function min<T extends number | Date, S extends any>(
   } = {}
 ): Struct<T, S> {
   const { exclusive } = options
-  return refine(struct, 'min', (value) => {
+  const s = refine(struct, 'min', (value) => {
     return exclusive
       ? value > threshold
       : value >= threshold ||
@@ -68,6 +86,13 @@ export function min<T extends number | Date, S extends any>(
             exclusive ? '' : 'or equal to '
           }${threshold} but received \`${value}\``
   })
+  if (typeof threshold === 'number') {
+    const plan = getPlan(s)
+    plan.kind = KIND_MIN
+    plan.numA = threshold
+    plan.flag = exclusive === true
+  }
+  return s
 }
 
 /**
@@ -113,7 +138,7 @@ export function size<
   const expected = `Expected a ${struct.type}`
   const of = min === max ? `of \`${min}\`` : `between \`${min}\` and \`${max}\``
 
-  return refine(struct, 'size', (value) => {
+  const s = refine(struct, 'size', (value) => {
     if (typeof value === 'number' || value instanceof Date) {
       return (
         (min <= value && value <= max) ||
@@ -133,6 +158,13 @@ export function size<
       )
     }
   })
+  const plan = getPlan(s)
+  plan.kind = KIND_SIZE
+  plan.numA = min
+  plan.numB = max
+  plan.desc = expected
+  plan.desc2 = of
+  return s
 }
 
 /**
@@ -148,8 +180,14 @@ export function refine<T, S>(
   name: string,
   refiner: Refiner<T>
 ): Struct<T, S> {
-  return new Struct({
-    ...struct,
+  const hasCoercer = hasPlanCoercer(struct)
+  const hasEntries = hasPlanEntries(struct)
+  const s = new Struct<T, S>({
+    type: struct.type,
+    schema: struct.schema,
+    coercer: hasCoercer ? struct.coercer : undefined,
+    validator: struct.validator,
+    entries: hasEntries ? struct.entries : undefined,
     *refiner(value, ctx) {
       yield* struct.refiner(value, ctx)
       const result = refiner(value, ctx)
@@ -160,4 +198,12 @@ export function refine<T, S>(
       }
     },
   })
+  const plan = new StructPlan(KIND_REFINE, s)
+  plan.hasCoercer = hasCoercer
+  plan.hasEntries = hasEntries
+  plan.inner = getPlan(struct)
+  plan.refineName = name
+  plan.refineFn = refiner
+  registerPlan(s, plan)
+  return s
 }

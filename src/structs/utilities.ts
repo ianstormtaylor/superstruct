@@ -5,6 +5,7 @@ import {
   ObjectType,
   PartialObjectSchema,
 } from '../utils.js'
+import { StructPlan, registerPlan, KIND_LAZY, KIND_DYNAMIC } from '../fast.js'
 import { object, optional, type } from './types.js'
 
 /**
@@ -106,26 +107,32 @@ export function deprecated<T>(
 export function dynamic<T>(
   fn: (value: unknown, ctx: Context) => Struct<T, any>
 ): Struct<T, null> {
-  return new Struct({
+  const s = new Struct<T, null>({
     type: 'dynamic',
     schema: null,
     *entries(value, ctx) {
-      const struct = fn(value, ctx)
-      yield* struct.entries(value, ctx)
+      const inner = fn(value, ctx)
+      yield* inner.entries(value, ctx)
     },
     validator(value, ctx) {
-      const struct = fn(value, ctx)
-      return struct.validator(value, ctx)
+      const inner = fn(value, ctx)
+      return inner.validator(value, ctx)
     },
     coercer(value, ctx) {
-      const struct = fn(value, ctx)
-      return struct.coercer(value, ctx)
+      const inner = fn(value, ctx)
+      return inner.coercer(value, ctx)
     },
     refiner(value, ctx) {
-      const struct = fn(value, ctx)
-      return struct.refiner(value, ctx)
+      const inner = fn(value, ctx)
+      return inner.refiner(value, ctx)
     },
   })
+  const plan = new StructPlan(KIND_DYNAMIC, s)
+  plan.hasCoercer = true
+  plan.hasEntries = true
+  plan.lazyFn = fn as any
+  registerPlan(s, plan)
+  return s
 }
 
 /**
@@ -138,27 +145,33 @@ export function dynamic<T>(
  */
 
 export function lazy<T>(fn: () => Struct<T, any>): Struct<T, null> {
-  let struct: Struct<T, any> | undefined
-  return new Struct({
+  let cached: Struct<T, any> | undefined
+  const s = new Struct<T, null>({
     type: 'lazy',
     schema: null,
     *entries(value, ctx) {
-      struct ??= fn()
-      yield* struct.entries(value, ctx)
+      cached ??= fn()
+      yield* cached.entries(value, ctx)
     },
     validator(value, ctx) {
-      struct ??= fn()
-      return struct.validator(value, ctx)
+      cached ??= fn()
+      return cached.validator(value, ctx)
     },
     coercer(value, ctx) {
-      struct ??= fn()
-      return struct.coercer(value, ctx)
+      cached ??= fn()
+      return cached.coercer(value, ctx)
     },
     refiner(value, ctx) {
-      struct ??= fn()
-      return struct.refiner(value, ctx)
+      cached ??= fn()
+      return cached.refiner(value, ctx)
     },
   })
+  const plan = new StructPlan(KIND_LAZY, s)
+  plan.hasCoercer = true
+  plan.hasEntries = true
+  plan.lazyFn = fn
+  registerPlan(s, plan)
+  return s
 }
 
 /**

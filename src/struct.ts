@@ -1,5 +1,11 @@
-import { toFailures, shiftIterator, StructSchema, run } from './utils.js'
+import { toFailures, StructSchema } from './utils.js'
 import { StructError, Failure } from './error.js'
+import { registerCustomPlan, checkIsRoot, validateDirect } from './fast.js'
+
+const EMPTY_LIST: any[] = []
+const IDENTITY_COERCER = (value: unknown) => value
+const EMPTY_ENTRIES = () => EMPTY_LIST
+const EMPTY_FAILURES = () => EMPTY_LIST
 
 /**
  * `Struct` objects encapsulate the validation logic for a specific type of
@@ -27,37 +33,34 @@ export class Struct<T = unknown, S = unknown> {
     refiner?: Refiner<T>
     entries?: Struct<T, S>['entries']
   }) {
-    const {
-      type,
-      schema,
-      validator,
-      refiner,
-      coercer = (value: unknown) => value,
-      entries = function* () {},
-    } = props
+    const { type, schema, validator, refiner, coercer, entries } = props
 
     this.type = type
     this.schema = schema
-    this.entries = entries
-    this.coercer = coercer
+    this.entries = entries ?? EMPTY_ENTRIES
+    this.coercer = coercer ?? IDENTITY_COERCER
 
-    if (validator) {
-      this.validator = (value, context) => {
-        const result = validator(value, context)
-        return toFailures(result, context, this, value)
-      }
-    } else {
-      this.validator = () => []
-    }
+    this.validator = validator
+      ? (value, context) => {
+          const result = validator(value, context)
+          return toFailures(result, context, this, value)
+        }
+      : EMPTY_FAILURES
 
-    if (refiner) {
-      this.refiner = (value, context) => {
-        const result = refiner(value, context)
-        return toFailures(result, context, this, value)
-      }
-    } else {
-      this.refiner = () => []
-    }
+    this.refiner = refiner
+      ? (value, context) => {
+          const result = refiner(value, context)
+          return toFailures(result, context, this, value)
+        }
+      : EMPTY_FAILURES
+
+    registerCustomPlan(
+      this,
+      coercer !== undefined && coercer !== IDENTITY_COERCER,
+      entries !== undefined && entries !== EMPTY_ENTRIES,
+      validator ?? null,
+      refiner ?? null
+    )
   }
 
   /**
@@ -125,7 +128,7 @@ export function assert<T, S>(
   struct: Struct<T, S>,
   message?: string
 ): asserts value is T {
-  const result = validate(value, struct, { message })
+  const result = validateDirect(value, struct, false, false, message)
 
   if (result[0]) {
     throw result[0]
@@ -141,7 +144,7 @@ export function create<T, S>(
   struct: Struct<T, S>,
   message?: string
 ): T {
-  const result = validate(value, struct, { coerce: true, message })
+  const result = validateDirect(value, struct, true, false, message)
 
   if (result[0]) {
     throw result[0]
@@ -159,7 +162,7 @@ export function mask<T, S>(
   struct: Struct<T, S>,
   message?: string
 ): T {
-  const result = validate(value, struct, { coerce: true, mask: true, message })
+  const result = validateDirect(value, struct, true, true, message)
 
   if (result[0]) {
     throw result[0]
@@ -173,8 +176,7 @@ export function mask<T, S>(
  */
 
 export function is<T, S>(value: unknown, struct: Struct<T, S>): value is T {
-  const result = validate(value, struct)
-  return !result[0]
+  return checkIsRoot(value, struct)
 }
 
 /**
@@ -191,23 +193,13 @@ export function validate<T, S>(
     message?: string
   } = {}
 ): [StructError, undefined] | [undefined, T] {
-  const tuples = run(value, struct, options)
-  const tuple = shiftIterator(tuples)!
-
-  if (tuple[0]) {
-    const error = new StructError(tuple[0], function* () {
-      for (const t of tuples) {
-        if (t[0]) {
-          yield t[0]
-        }
-      }
-    })
-
-    return [error, undefined]
-  } else {
-    const v = tuple[1]
-    return [undefined, v]
-  }
+  return validateDirect(
+    value,
+    struct,
+    options.coerce === true,
+    options.mask === true,
+    options.message
+  )
 }
 
 /**

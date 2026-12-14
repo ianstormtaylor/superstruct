@@ -43,11 +43,22 @@ export function isPlainObject(x: unknown): x is { [key: string]: any } {
  */
 
 export function print(value: any): string {
+  if (typeof value === 'string') {
+    const len = value.length
+    for (let i = 0; i < len; i++) {
+      const c = value.charCodeAt(i)
+      if (c < 0x20 || c === 34 || c === 92 || c >= 0xd800) {
+        return JSON.stringify(value)
+      }
+    }
+    return `"${value}"`
+  }
+
   if (typeof value === 'symbol') {
     return value.toString()
   }
 
-  return typeof value === 'string' ? JSON.stringify(value) : `${value}`
+  return `${value}`
 }
 
 /**
