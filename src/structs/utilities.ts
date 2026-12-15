@@ -84,6 +84,11 @@ export function deprecated<T>(
   return new Struct({
     ...struct,
     refiner: (value, ctx) => value === undefined || struct.refiner(value, ctx),
+    *entries(value, ctx) {
+      if (value !== undefined) {
+        yield* struct.entries(value, ctx)
+      }
+    },
     validator(value, ctx) {
       if (value === undefined) {
         return true
