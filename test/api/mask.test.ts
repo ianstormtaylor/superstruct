@@ -29,6 +29,15 @@ describe('mask', () => {
     expect(mask(value, S)).toStrictEqual({ id: '0' })
   })
 
+  it('removes unknown properties inherited by the schema object', () => {
+    const S = object({ id: string() })
+    const value = JSON.parse(
+      '{"id":"1","toString":"extra","constructor":"extra"}'
+    )
+
+    expect(mask(value, S)).toStrictEqual({ id: '1' })
+  })
+
   it('deep masking of objects', () => {
     const S = object({
       id: string(),
