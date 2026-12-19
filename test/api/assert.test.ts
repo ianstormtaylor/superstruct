@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { assert, string, StructError } from '../../src'
+import { assert, dynamic, partial, string, StructError } from '../../src'
 
 describe('assert', () => {
+  it('skips dynamic entries for absent partial fields', () => {
+    const S = partial({
+      value: dynamic(() => {
+        throw new Error('dynamic callback should not run')
+      }),
+    })
+
+    expect(() => assert({}, S)).not.toThrow()
+  })
   it('valid as helper', () => {
     expect(() => assert('valid', string())).not.toThrow(StructError)
   })
