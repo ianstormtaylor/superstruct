@@ -333,7 +333,7 @@ export function object<S extends ObjectSchema>(schema?: S): any {
       // the coerced object instead of eventually failing validaiton.
       if (ctx.mask && schema) {
         for (const key in coerced) {
-          if (schema[key] === undefined) {
+          if (!Object.prototype.hasOwnProperty.call(schema, key)) {
             delete coerced[key]
           }
         }
