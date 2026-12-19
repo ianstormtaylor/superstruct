@@ -61,7 +61,15 @@ export function assign(...Structs: Struct<any>[]): any {
   const isType = Structs[0].type === 'type'
   const schemas = Structs.map((s) => s.schema)
   const schema = Object.assign({}, ...schemas)
-  return isType ? type(schema) : object(schema)
+  const struct = isType ? type(schema) : object(schema)
+  return new Struct({
+    ...struct,
+    *refiner(value, ctx) {
+      for (const input of Structs) {
+        yield* input.refiner(value, ctx)
+      }
+    },
+  })
 }
 
 /**
