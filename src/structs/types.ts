@@ -307,7 +307,10 @@ export function object<S extends ObjectSchema>(schema?: S): any {
 
         for (const key of knowns) {
           unknowns.delete(key)
-          yield [key, value[key], schema[key]]
+          const current = Object.prototype.hasOwnProperty.call(value, key)
+            ? value[key]
+            : undefined
+          yield [key, current, schema[key]]
         }
 
         for (const key of unknowns) {
