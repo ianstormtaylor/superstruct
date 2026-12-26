@@ -99,6 +99,12 @@ describe('mask', () => {
     expect(value).toStrictEqual({ id: '1', unknown: true })
   })
 
+  it("masking removes inherited keys", () => {
+    const S = object({ id: string() })
+    const value = { id: "1", toString: "x", constructor: "y" }
+    expect(mask(value, S)).toStrictEqual({ id: "1" })
+  })
+
   it('custom error message', () => {
     expect(() => string().mask(42, 'Not a string!')).toThrow(
       expect.objectContaining({
