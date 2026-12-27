@@ -373,7 +373,7 @@ export function record<K extends string, V>(
     schema: null,
     *entries(value) {
       if (isObject(value)) {
-        for (const k in value) {
+        for (const k of Object.keys(value)) {
           const v = value[k]
           yield [k, k, Key]
           yield [k, v, Value]
