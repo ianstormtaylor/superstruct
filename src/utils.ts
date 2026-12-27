@@ -174,6 +174,7 @@ export function* run<T, S>(
         } else if (value instanceof Map) {
           value.set(k, v)
         } else if (value instanceof Set) {
+          value.delete(k)
           value.add(v)
         } else if (isObject(value)) {
           if (v !== undefined || k in value) value[k] = v

@@ -7,6 +7,8 @@ import {
   defaulted,
   literal,
   coerce,
+  set,
+  number,
 } from '../../src'
 
 describe('create', () => {
@@ -50,6 +52,14 @@ describe('create', () => {
       b: undefined,
       c: undefined,
     })
+  })
+
+  it('replaces set elements after coercion', () => {
+    const S = set(coerce(number(), string(), Number))
+    const input = new Set(['1'])
+
+    expect(create(input, S)).toStrictEqual(new Set([1]))
+    expect(input).toStrictEqual(new Set(['1']))
   })
 
   it('custom error message', () => {
