@@ -233,9 +233,9 @@ export function map<K, V>(Key?: Struct<K>, Value?: Struct<V>): any {
     schema: null,
     *entries(value) {
       if (Key && Value && value instanceof Map) {
-        for (const [k, v] of value.entries()) {
-          yield [k as string, k, Key]
-          yield [k as string, v, Value]
+        for (const [k, v] of [...value.entries()]) {
+          yield [k as string, k, Key, 'key']
+          yield [k as string, v, Value, 'value']
         }
       }
     },

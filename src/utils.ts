@@ -153,7 +153,13 @@ export function* run<T, S>(
     yield [failure, undefined]
   }
 
-  for (let [k, v, s] of struct.entries(value, ctx)) {
+  let mapKey
+
+  for (let [k, v, s, entryType] of struct.entries(value, ctx)) {
+    if (entryType === 'key') {
+      mapKey = k
+    }
+
     const ts = run(v, s as Struct, {
       path: k === undefined ? path : [...path, k],
       branch: k === undefined ? branch : [...branch, v],
@@ -172,7 +178,17 @@ export function* run<T, S>(
         if (k === undefined) {
           value = v
         } else if (value instanceof Map) {
-          value.set(k, v)
+          if (entryType === 'key') {
+            mapKey = v
+
+            if (!Object.is(k, v)) {
+              const current = value.get(k)
+              value.delete(k)
+              value.set(v, current)
+            }
+          } else {
+            value.set(entryType === 'value' ? mapKey : k, v)
+          }
         } else if (value instanceof Set) {
           value.add(v)
         } else if (isObject(value)) {
