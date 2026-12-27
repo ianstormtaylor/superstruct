@@ -17,7 +17,9 @@ export class Struct<T = unknown, S = unknown> {
   entries: (
     value: unknown,
     context: Context
-  ) => Iterable<[string | number, unknown, Struct<any> | Struct<never>]>
+  ) => Iterable<
+    [string | number, unknown, Struct<any> | Struct<never>, ('key' | 'value')?]
+  >
 
   constructor(props: {
     type: string
