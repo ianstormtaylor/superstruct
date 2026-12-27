@@ -10,6 +10,7 @@ import {
   AnyStruct,
   InferStructTuple,
   UnionToIntersection,
+  shiftIterator,
 } from '../utils.js'
 
 /**
@@ -528,12 +529,9 @@ export function union<A extends AnyStruct, B extends AnyStruct[]>(
     schema: null,
     coercer(value, ctx) {
       for (const S of Structs) {
-        const [error, coerced] = S.validate(value, {
-          coerce: true,
-          mask: ctx.mask,
-        })
-        if (!error) {
-          return coerced
+        const result = shiftIterator(run(value, S, { ...ctx, coerce: true }))
+        if (result && !result[0]) {
+          return result[1]
         }
       }
 
