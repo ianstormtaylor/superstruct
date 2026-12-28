@@ -331,7 +331,12 @@ export type If<B extends Boolean, Then, Else> = B extends true ? Then : Else
  * A schema for any type of struct.
  */
 
-export type StructSchema<T> = [T] extends [string | undefined | null]
+export type StructSchema<T> =
+  | StructSchemaBase<T>
+  // `union()` has a null schema even when its members have object schemas.
+  | ([T] extends [object & IsUnion<T>] ? null : never)
+
+type StructSchemaBase<T> = [T] extends [string | undefined | null]
   ? [T] extends [IsMatch<T, string | undefined | null>]
     ? null
     : [T] extends [IsUnion<T>]

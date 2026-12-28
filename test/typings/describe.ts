@@ -154,6 +154,20 @@ test<Describe<string | number>>((x) => {
   return union([string(), number()])
 })
 
+test<Describe<{ message: string } | { number: number }>>((x) => {
+  const data = union([
+    object({ message: string() }),
+    object({ number: number() }),
+  ])
+  const check = <T extends {}>(struct: Describe<T>) => struct.validate(x)
+  check(object({ data }))
+  return data
+})
+
+test<Describe<string[] | [string]>>((x) => {
+  return array(string())
+})
+
 test<Describe<unknown>>((x) => {
   return unknown()
 })
