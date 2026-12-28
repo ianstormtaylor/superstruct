@@ -92,7 +92,18 @@ partial(
 { name: 'Jane' }
 ```
 
-`partial` allows you to create a new struct based on an existing `object` or `type` struct, but with all of its properties being optional.
+`partial` makes each property of an existing `object` or `type` struct optional. Values for properties that are present still have to match their structs.
+
+When defining the schema inline, pass it directly to `partial`:
+
+```ts
+partial({
+  id: number(),
+  name: string(),
+})
+```
+
+This is equivalent to passing `object({ id: number(), name: string() })` and rejects unknown properties. To allow unknown properties, pass a `type` struct instead.
 
 ### `pick`
 
