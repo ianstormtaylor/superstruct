@@ -5,6 +5,9 @@ import {
   StructError,
   define,
   refine,
+  nonempty,
+  pattern,
+  size,
   object,
   any,
 } from '../../src'
@@ -83,14 +86,27 @@ describe('validate', () => {
     })
 
     const B = define('B', (x) => {
-      ranA = true
+      ranB = true
       return typeof x === 'string'
     })
 
     const S = object({ a: A, b: B })
-    S.validate({ a: null, b: null })
+    const [error] = S.validate({ a: null, b: null })
     expect(ranA).toBe(true)
     expect(ranB).toBe(false)
+
+    error?.failures()
+    expect(ranB).toBe(true)
+  })
+
+  it('reports refinements on the same struct from the inside out', () => {
+    const Code = pattern(size(nonempty(string()), 2, 20), /^[A-Z]+$/)
+    const [error] = validate('', Code)
+
+    expect(error?.refinement).toBe('nonempty')
+    expect(
+      error?.failures().map((failure) => failure.refinement)
+    ).toStrictEqual(['nonempty', 'size', 'pattern'])
   })
 
   it('refiners after children', () => {

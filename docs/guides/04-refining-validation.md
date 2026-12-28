@@ -11,7 +11,7 @@ Superstruct has several [built-in refinements](../reference/refinements.md) for 
 ```ts
 import { assert, pattern, string } from 'superstruct'
 
-const Section = pattern(string(), /\d+(\.\d+/)?/)
+const Section = pattern(string(), /^\d+(\.\d+)?$/)
 
 assert('2', Section) // passes
 assert('2.1', Section) // passes
@@ -43,6 +43,23 @@ assert(-1, Index) // throws!
 ```
 
 These refinements don't change the inferred type of the data, but they do ensure that a slightly stricter validation is enforced at runtime.
+
+## Combining Refinements
+
+Superstruct checks refinements on the same struct from the inside out. Here, `nonempty` wraps `string()` directly, so an empty code fails that check before the length and format checks.
+
+```ts
+import { nonempty, pattern, size, string, validate } from 'superstruct'
+
+const Code = pattern(size(nonempty(string()), 2, 20), /^[A-Z]+$/)
+
+const [error] = validate('', Code)
+error?.refinement // 'nonempty'
+error?.failures().map((failure) => failure.refinement)
+// ['nonempty', 'size', 'pattern']
+```
+
+The error describes the first failure. Call [`error.failures()`](./05-handling-errors.md) to collect all failures in order.
 
 ## Custom Refinements
 
