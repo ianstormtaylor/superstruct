@@ -180,6 +180,9 @@ export function is<T, S>(value: unknown, struct: Struct<T, S>): value is T {
 /**
  * Validate a value against a struct, returning an error if invalid, or the
  * value (with potential coercion) if valid.
+ *
+ * Coercion is disabled by default. Pass `{ coerce: true }` as the third
+ * argument to enable it.
  */
 
 export function validate<T, S>(
